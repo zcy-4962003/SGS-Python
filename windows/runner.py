@@ -9,7 +9,9 @@ import time
 
 from oclock import Event
 
+from config import MAX_TENSION
 from control import Direction, MuMuController
+from fish import Fish
 from hook import HookTracker
 from result import ResultDetector
 from tension import AdaptiveCeiling, TensionController
@@ -69,11 +71,9 @@ class FishingRunner:
         self.results = ResultDetector(*settings['region'])
 
         adaptive = settings.get('adaptive') or {}
-        self.auto = bool(settings.get('auto_tune', True))
-        nominal = float(settings.get('progress_tracking', 0.85))
+        self.auto = bool(settings.get('auto_tune', False))
+        nominal = float(settings.get('progress_tracking', MAX_TENSION))
         self.tuner = AdaptiveCeiling(nominal, adaptive.get('ceiling') if self.auto else None)
-        if not self.auto:
-            self.tuner.ceiling = self.tuner.nominal
         self.ctl = TensionController(ceiling=self.tuner.ceiling)
         if adaptive:
             self.ctl.load_model(adaptive)
@@ -220,16 +220,19 @@ class FishingRunner:
         return False
 
     def _fight(self):
-        """遛鱼：张力控制器决定何时点收线；摆竿、爆发沿用原版规则。返回用时（秒）"""
+        """遛鱼：满爆发进度时优先收线，再根据张力触发爆发。返回用时（秒）。"""
         s, fish, work = self.settings, self.fish, self.work
         self.ctl.reset(self.tuner.ceiling)
         self._phase('fight', '遛鱼')
         start = last_swing = time.perf_counter()
         last_burst = -1e9
         last_version = -1
+        full_reel_frame = None
         ended_since = None
         while self.running:
             t = time.perf_counter()
+            if fish.start_kill:
+                return t - start
             fishing = fish.start_fish
             if fish.processed_version != last_version:
                 last_version = fish.processed_version
@@ -237,9 +240,16 @@ class FishingRunner:
                     self.ctl.on_frame(fish.frame_time, fish.force)
             if fishing:
                 ended_since = None
-                if self.ctl.allow(t):
+                burst_full = fish.cy_progress >= 0.995
+                if not burst_full:
+                    full_reel_frame = None
+                reel_due = burst_full and full_reel_frame is None
+                if self.ctl.allow(t, urgent=reel_due):
                     work.click(s['click'])
                     self.ctl.on_click(time.perf_counter())
+                    if reel_due:
+                        full_reel_frame = last_version
+                        self.log('爆发进度已满，收线')
                 if fish.is_swing and t - last_swing > 1:
                     fish.is_swing = False
                     last_swing = t
@@ -247,7 +257,8 @@ class FishingRunner:
                     work.drag(s['swing_p'], Direction.RIGHT, self.drag_distance)
                 burst_force = (min(float(s['burst_force']), fish.marker - 0.02)
                                if fish.marker else float(s['burst_force']))
-                if fish.cy_progress >= 0.99 and burst_force <= fish.force < 0.99 and t - last_burst > 1.2:
+                if (burst_full and full_reel_frame is not None and full_reel_frame != last_version
+                        and burst_force <= fish.force < 0.99 and t - last_burst > 1.2):
                     last_burst = t
                     work.drag(s['click'], Direction.UP, self.drag_distance)
                     self.log('爆发！')
@@ -255,7 +266,7 @@ class FishingRunner:
             else:
                 if ended_since is None:
                     ended_since = t
-                elif t - ended_since > 1.0 or fish.start_kill:
+                elif t - ended_since > 1.0:
                     return t - start
             if t - start > self.MAX_FIGHT:
                 self.log('遛鱼超时')
@@ -266,28 +277,18 @@ class FishingRunner:
     def _kill_sequence(self):
         """出现斩杀（方向按钮）界面时按提示依次点击"""
         fish = self.fish
-        start = time.perf_counter()
-        while self.running and not fish.start_kill and not fish.start_fish:
-            if self.results.detect(self._frame())[0] is not None or time.perf_counter() - start > 1.5:
-                return False
-            self.timer.wait(0.02)
-        if not self.running or not fish.start_kill:
-            return False
-        self._phase('kill', '斩杀')
-        fish.kill_event.set()
-        while fish.start_kill and self.running:
+        deadline = time.perf_counter() + Fish.KILL_TRANSITION
+        while self.running and time.perf_counter() < deadline:
             res = fish.kill_res
             if res:
-                self.log(f"斩杀：{''.join(res)}")
+                self._phase('kill', '斩杀')
+                self.log(f"斩杀：{' '.join(res)}")
                 self.work.kill(res)
-                self.timer.wait(2)
-                if not fish.start_kill:
-                    break
-            else:
-                self.timer.wait(0.005)
-        fish.kill_event.clear()
-        self.timer.wait(1.5)
-        return True
+                return True
+            if not fish.start_fish and self._peek_result() is not None:
+                break
+            self.timer.wait(0.02)
+        return False
 
     def _peek_result(self):
         return self.results.detect(self._frame())[0]

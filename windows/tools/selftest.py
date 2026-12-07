@@ -16,6 +16,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -42,7 +44,7 @@ def sample(name):
 def default_settings():
     """与界面默认值一致的纯字典配置（不含 Tk）"""
     return {
-        'ip': '127.0.0.1', 'port': 7555, 'progress_tracking': 0.8, 'burst_force': 0.8, 'auto_tune': True, 'delay_s': 6,
+        'ip': '127.0.0.1', 'port': 7555, 'progress_tracking': 0.8, 'burst_force': 0.8, 'auto_tune': False, 'delay_s': 6,
         'esc_ms': 0.05, 'fish_wait': 2, 'detect_conf': 0.65, 'cap_fps': 30, 'debug': False, 'load_save': False,
         'process_tl': [0.31, 0.06], 'process_br': [0.695, 0.133], 'cy_tl': [0.29, 0.14], 'cy_br': [0.71, 0.1667],
         'kill_tl': [0.1625, 0.1111], 'kill_br': [0.8375, 0.2889], 'click': [0.8483, 0.8075], 'fish': [0.8083, 0.8375],
@@ -275,6 +277,15 @@ def test_fish_vision():
         res = fish.match_kill(gray)
         check('match_kill 识别 8 个按钮（按 x 排序）',
               res == ['up', 'down', 'left', 'right', 'feng', 'huo', 'lei', 'dian'], str(res))
+
+        frame[:] = (60, 40, 40)
+        for i, name in enumerate(('l', 'feng', 'r', 'l')):
+            x = 250 + i * 65
+            frame[42:88, x:x + 46] = cv2.resize(cv_imread(get_path(f'assets/{name}.png')), (46, 46))
+        res = fish.match_kill(frame)
+        check('match_kill 支持没有上键、重复按键及贴近区域上沿的序列',
+              res == ['left', 'feng', 'right', 'left'], str(res))
+        check('普通遛鱼画面不会被识别成斩杀', not fish.match_kill(sample('fight_mid.jpg')))
     finally:
         fish.stop()
 
@@ -384,17 +395,71 @@ def test_tension_controller():
 
 def test_adaptive_ceiling():
     from tension import AdaptiveCeiling
-    a = AdaptiveCeiling(0.85)
-    check('自适应上限初值', abs(a.ceiling - 0.84) < 1e-9, f'{a.ceiling:.2f}')
-    c, _ = a.on_result(True, 0.82, 0)
-    check('上鱼顺利 → 上限上调至设定值', abs(c - 0.85) < 1e-9, f'{c:.2f}')
+    a = AdaptiveCeiling(0.80, 0.77)
+    check('自动调参沿用保存的较低上限', abs(a.ceiling - 0.77) < 1e-9, f'{a.ceiling:.2f}')
+    c, _ = a.on_result(True, 0.77, 0)
+    check('上鱼顺利 → 上限上调至设定值', abs(c - 0.80) < 1e-9, f'{c:.2f}')
     c, _ = a.on_result(False, 0.97, 2)
-    check('断线 → 上限 -0.07', abs(c - 0.78) < 1e-9, f'{c:.2f}')
+    check('断线 → 上限 -0.07', abs(c - 0.73) < 1e-9, f'{c:.2f}')
     for _ in range(10):
         c, _ = a.on_result(True, 0.70, 0)
-    check('连续上鱼也封顶在设定值', abs(c - 0.85) < 1e-9, f'{c:.2f}')
-    b = AdaptiveCeiling(0.95)
-    check('设定值高于 0.88 时按 0.88 封顶', abs(b.nominal - 0.88) < 1e-9, f'{b.nominal:.2f}')
+    check('连续上鱼也封顶在设定值', abs(c - 0.80) < 1e-9, f'{c:.2f}')
+    b = AdaptiveCeiling(0.95, 0.84)
+    check('旧设定与旧记录按 0.80 封顶', b.nominal == b.ceiling == 0.80)
+
+
+def test_full_burst_reeling():
+    import config
+    from control import Direction
+    from runner import FishingRunner
+
+    settings = dict(config.default_settings(), region=(800, 448))
+    frames = iter(((0.99, 0.79), (1.0, 0.82), (1.0, 0.52), (1.0, 0.79)))
+    fish = SimpleNamespace(start_fish=True, start_kill=False, is_swing=False, marker=0.80,
+                           processed_version=-1, frame_time=time.perf_counter())
+    logs = []
+    runner = FishingRunner(settings, SimpleNamespace(), fish, log=logs.append)
+    runner.ctl.load_model({'g': 0.02, 'd': 0.05, 'L': 0.12})
+    actions = []
+    runner.work = SimpleNamespace(
+        click=lambda pos: actions.append(('reel', fish.processed_version, pos)),
+        drag=lambda pos, direction, distance: actions.append((direction, fish.processed_version, pos)),
+    )
+
+    def advance_frame(delay=0.003):
+        if delay != 0.003:
+            return
+        frame = next(frames, None)
+        if frame is None:
+            runner.stop()
+            return
+        fish.cy_progress, fish.force = frame
+        fish.processed_version += 1
+        fish.frame_time += 0.033
+
+    runner.timer = SimpleNamespace(wait=advance_frame)
+    advance_frame()
+    with patch('runner.time', SimpleNamespace(perf_counter=lambda: fish.frame_time)):
+        runner._fight()
+    check('满条收线：张力过高先等，安全时点一次，随后在新画面触发爆发',
+          actions == [('reel', 2, settings['click']), (Direction.UP, 3, settings['click'])]
+          and logs == ['爆发进度已满，收线', '爆发！'], str(actions))
+
+
+def test_kill_sequence():
+    import config
+    from runner import FishingRunner
+
+    settings = dict(config.default_settings(), region=(800, 448))
+    fish = SimpleNamespace(start_fish=True, start_kill=True, kill_res=[])
+    sequence = ['left', 'up', 'right', 'feng']
+    sent = []
+    runner = FishingRunner(settings, SimpleNamespace(), fish, log=lambda text: None)
+    runner.work = SimpleNamespace(kill=sent.append)
+    runner._fight()
+    runner.timer = SimpleNamespace(wait=lambda delay: setattr(fish, 'kill_res', sequence))
+    check('斩杀与遛鱼标记重叠时，先退出遛鱼并等待序列，再按顺序发送一次',
+          runner._kill_sequence() and sent == [sequence])
 
 
 # ---------------------------------------------------------------- 配置
@@ -402,8 +467,9 @@ def test_config():
     import config
     d = config.default_settings()
     check('配置：默认值包含全部字段且类型正确', all(k in d for k in config.FIELD_KEYS)
-          and isinstance(d['port'], int) and d['auto_tune'] is True
+          and isinstance(d['port'], int) and d['auto_tune'] is False and d['progress_tracking'] == 0.80
           and d['auto_switch_bait'] is True and d['click'] == [0.8483, 0.8075])
+    check('配置：旧张力上限 0.85 自动截为 0.80', config.sanitize({'progress_tracking': 0.85})['progress_tracking'] == 0.80)
     meta = config.field_meta()
     check('配置：参数元数据覆盖所有字段并分组', len(meta['fields']) == len(config.FIELDS)
           and {f['group'] for f in meta['fields']} <= {g for g, _ in meta['groups']}
@@ -469,7 +535,7 @@ def test_ui_api():
         code, body, _ = _http('GET', '/api/state', token)
         st = json.loads(body)
         check('接口：初始状态', code == 200 and st['status'] == 'idle' and st['preview'] is False
-              and st['ceiling'] == 0.84 and st['phase'] == ['idle', '未开始'] and st['casts'] == 0, body[:120])
+              and st['ceiling'] == 0.80 and st['phase'] == ['idle', '未开始'] and st['casts'] == 0, body[:120])
         code, body, _ = _http('GET', '/api/settings', token)
         payload = json.loads(body)
         check('接口：设置含元数据与默认值', code == 200 and len(payload['meta']['fields']) == len(config.FIELDS)
@@ -572,6 +638,8 @@ def main():
     test_result()
     test_tension_controller()
     test_adaptive_ceiling()
+    test_full_burst_reeling()
+    test_kill_sequence()
     test_config()
     test_ui_api()
     print('=' * 60)

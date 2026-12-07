@@ -115,13 +115,16 @@ def _find_mumu_roots():
     # 1) 从正在运行的 MuMu 进程反查安装目录
     if os.name == 'nt':
         try:
-            out = subprocess.check_output(
+            result = subprocess.run(
                 ['powershell', '-NoProfile', '-Command',
+                 "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
                  "Get-Process MuMuNxMain,MuMuNxDevice,MuMuPlayer -ErrorAction SilentlyContinue "
                  "| Select-Object -ExpandProperty Path"],
-                timeout=3, stderr=subprocess.DEVNULL, creationflags=0x08000000
-            ).decode('utf-8', errors='ignore')
-            for line in out.splitlines():
+                timeout=3, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=0x08000000,
+                encoding='utf-8', errors='replace', check=False,
+            )
+            # PowerShell can return valid paths even when one of the process names is absent.
+            for line in result.stdout.splitlines():
                 p = line.strip()
                 if not p or not os.path.isfile(p):
                     continue
@@ -369,7 +372,7 @@ class MuMuIPCBackend:
 
 _EMU_TITLE_KEYWORDS = (
     'mumu', '雷电', 'ldplayer', '蓝叠', 'bluestacks', '夜神', 'nox',
-    '逍遥', 'memu', '手游助手', 'gameloop', '三国杀',
+    '逍遥', 'memu', '手游助手', 'gameloop',
 )
 _RENDER_CLASS_HINTS = (
     'nemudisplay', 'renderwindow', 'therender', 'subwin', 'qt5156qwindowicon',
@@ -407,6 +410,10 @@ def _find_emulator_render_hwnd():
         title = tb.value
         low = title.lower()
         if not any(k in low for k in _EMU_TITLE_KEYWORDS):
+            return True
+        cb = ctypes.create_unicode_buffer(128)
+        u32.GetClassNameW(hwnd, cb, len(cb))
+        if cb.value.lower().startswith(('chrome_widgetwin_', 'mozillawindowclass')):
             return True
         r = wt.RECT()
         u32.GetClientRect(hwnd, ctypes.byref(r))

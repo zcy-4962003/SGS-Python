@@ -9,6 +9,7 @@ import os
 import yaml
 
 CONFIG_FILE_NAME = 'multi_fishing_config.yaml'
+MAX_TENSION = 0.80
 
 GROUPS = [
     ('connect', '连接'),
@@ -24,11 +25,11 @@ FIELDS = [
      'MuMu 一般是 7555 或 16384/16416，雷电 5555；多开时自行查询'),
     ('connect', 'capture_mode', '采集方式', 'auto', None, None, None,
      '自动择优（推荐）：优先 MuMu 原生直采（~1ms 零压缩），其次通用窗口直采（兼容雷电/蓝叠/夜神），最后 scrcpy 兜底'),
-    ('tension', 'progress_tracking', '张力上限', 0.85, 0.55, 0.95, 0.01,
-     '自动调参允许到达的最高张力。断线点约 0.95，建议不超过 0.85；自动调参从 0.84 起步逐竿微调，封顶 0.88'),
+    ('tension', 'progress_tracking', '张力上限', MAX_TENSION, 0.55, MAX_TENSION, 0.01,
+     '默认 0.80。开启自动调参后可按每竿结果下调；断线点约 0.95'),
     ('tension', 'burst_force', '爆发张力', 0.80, 0.0, 1.0, 0.01,
      '张力条竖针（爆发点）处可触发爆发，脚本会自动识别竖针，识别不到时才用这个值'),
-    ('tension', 'auto_tune', '自动调参', True, None, None, None,
+    ('tension', 'auto_tune', '自动调参', False, None, None, None,
      '按每竿结果自动微调张力上限，并把学到的延迟、增益保存到配置文件'),
     ('timing', 'hook_offset_ms', '提竿微调 (毫秒)', 0, -120, 120, 5,
      '默认 0 自动按采集方式匹配；感觉提竿偏早填负值（如 -20），偏晚填正值（如 +20）'),
@@ -156,6 +157,7 @@ def sanitize(settings):
             out[key] = v
     if adaptive:
         out['adaptive'] = adaptive
+    out['progress_tracking'] = min(out['progress_tracking'], MAX_TENSION)
     return out
 
 

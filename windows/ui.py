@@ -366,8 +366,8 @@ class FishingApp:
                 st['pred'] = round(max(0.0, float(ctl.predict(time.perf_counter()))), 3)
         else:
             adaptive = self.settings.get('adaptive') if isinstance(self.settings.get('adaptive'), dict) else None
-            saved = adaptive.get('ceiling') if adaptive and self.settings.get('auto_tune', True) else None
-            st['ceiling'] = round(float(AdaptiveCeiling(self.settings.get('progress_tracking', 0.85), saved).ceiling), 3)
+            saved = adaptive.get('ceiling') if adaptive and self.settings.get('auto_tune', False) else None
+            st['ceiling'] = round(AdaptiveCeiling(self.settings.get('progress_tracking', config.MAX_TENSION), saved).ceiling, 3)
             st['model'] = {k: adaptive.get(k) for k in ('g', 'd', 'L')} if adaptive else {}
             st['calibrated'] = bool(adaptive and 'L' in adaptive)
         if fish is not None and self.settings.get('region'):

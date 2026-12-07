@@ -14,6 +14,8 @@
 import collections
 import time
 
+from config import MAX_TENSION
+
 G_MIN, G_MAX = 0.002, 0.20
 D_MIN, D_MAX = 0.0, 0.60
 L_MIN, L_MAX = 0.06, 0.60
@@ -25,7 +27,7 @@ class TensionController:
     CALIB_GAP = 0.06         # 首竿标定阶段点击间隔
     CALIB_TIMEOUT = 0.55     # 标定最长耗时（秒）
 
-    def __init__(self, ceiling=0.82, min_interval=0.018):
+    def __init__(self, ceiling=MAX_TENSION, min_interval=0.018):
         self.min_interval = min_interval
         # 模型参数（按 MuMu 实测先验初始化，跨多竿保留并在线更新）
         self.g = 0.020       # 每次点击增加的张力（实测约 0.018~0.022）
@@ -216,8 +218,8 @@ class TensionController:
         pending = self._clicks_in(t_f - (self.L + 0.02), now)
         return max(0.0, x - self.d * x * age) + self.g_hi * pending
 
-    def allow(self, now):
-        """现在是否可以点击一次"""
+    def allow(self, now, *, urgent=False):
+        """满条时可跳过平时的点按节奏，仍检查最短间隔和预测上限。"""
         if not self.frames:
             return False
         if not self.calib_done:
@@ -235,7 +237,7 @@ class TensionController:
         err = max(0.0, self.ceiling - pred)
         hold_rate = (self.d * self.ceiling) / max(self.g, 0.005)
         rate = 65.0 * err + hold_rate
-        gap = max(self.min_interval, min(0.15, 1.0 / max(rate, 2.0)))
+        gap = self.min_interval if urgent else max(self.min_interval, min(0.15, 1.0 / max(rate, 2.0)))
         if now - self.last_click < gap:
             return False
         return True
@@ -260,17 +262,14 @@ class AdaptiveCeiling:
 
     - 原版跟踪值为 0.90、断线点约 0.95、爆发竖针约 0.80；
     - 默认从 0.80 起步（既能迅速拉高张力并攒爆发，又留有约 0.15 安全余量）；
-    - 上鱼顺利：逐步上调到用户设定值（最高 0.88）；
+    - 上鱼顺利：逐步上调到用户设定值（最高 0.80）；
     - 断线（实测张力冲到 0.92 以上或超调过多）：下调求稳。
     """
 
     FLOOR = 0.55
-    START = 0.84
-    MAX_CEILING = 0.88
-
     def __init__(self, nominal, ceiling=None):
-        self.nominal = min(max(self.FLOOR + 0.05, float(nominal)), self.MAX_CEILING)
-        self.ceiling = min(max(float(ceiling if ceiling is not None else self.START), self.FLOOR), self.nominal)
+        self.nominal = min(max(self.FLOOR, float(nominal)), MAX_TENSION)
+        self.ceiling = min(max(float(ceiling if ceiling is not None else self.nominal), self.FLOOR), self.nominal)
 
     def on_result(self, caught, max_force, overshoots):
         """返回 (新上限, 调整说明)；caught: 这一竿是否上鱼"""
