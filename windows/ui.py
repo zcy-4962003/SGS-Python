@@ -140,7 +140,7 @@ class Session(threading.Thread):
                 self.reason = 'preview_stopped' if self.kind == 'preview' else 'stopped'
                 return
             if 'region' not in settings:
-                raise RuntimeError('已连接但没有收到画面，请确认模拟器分辨率为 800x450')
+                raise RuntimeError('已连接但没有收到画面，请确认模拟器已进入安卓画面，再测试连接')
             with app.lock:
                 app.fish, app.cap = fish, cap
             self.ready.set()

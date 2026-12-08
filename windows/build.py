@@ -2,9 +2,9 @@
 """打包脚本：pyarmor 混淆 → PyInstaller 单文件 dist/SGSFishing.exe
 
 用法（在 Fishing 目录下）:
-    .venv\\Scripts\\python.exe build.py                  # 混淆 + 打包（无控制台窗口）
-    .venv\\Scripts\\python.exe build.py --console       # 混淆 + 打包，带控制台（调试用）
-    .venv\\Scripts\\python.exe build.py --no-obfuscate  # 只打包不混淆（调试用）
+    ..\\.venv\\Scripts\\python.exe build.py                  # 混淆 + 打包（无控制台窗口）
+    ..\\.venv\\Scripts\\python.exe build.py --console       # 混淆 + 打包，带控制台（调试用）
+    ..\\.venv\\Scripts\\python.exe build.py --no-obfuscate  # 只打包不混淆（调试用）
 
 混淆后所有 import 都藏在密文里，PyInstaller 静态分析看不到，所以业务模块全部显式列为 hidden-import；
 业务代码放在独立的 build/stage 目录里打包，避免被源码目录里的明文 .py 抢先匹配。
@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 APP_NAME = 'SGSFishing'
@@ -56,7 +57,7 @@ def stage_sources(stage, obfuscate):
     os.makedirs(stage, exist_ok=True)
     scripts = [os.path.join(ROOT, m + '.py') for m in MODULES]
     if obfuscate:
-        pyarmor = os.path.join(ROOT, '.venv', 'Scripts', 'pyarmor.exe')
+        pyarmor = os.path.join(sysconfig.get_path('scripts'), 'pyarmor.exe')
         run([pyarmor, 'gen', '-O', stage, '--prefix', RUNTIME_PKG] + scripts, cwd=ROOT)
     else:
         for s in scripts:

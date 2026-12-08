@@ -28,21 +28,19 @@ SGSFishing/
 - **现代化桌面界面**：`pywebview` + WebView2 仪表盘（实时画面叠框、张力仪表、老旧设备省电模式、一键导出诊断包）。
 
 ### 运行与打包
-```bash
-cd windows
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+```powershell
+# 在项目根目录执行
+uv venv --python 3.12 .venv
+uv pip install -r windows\requirements.txt
 
 # 启动桌面版
-python app.py
+.\.venv\Scripts\python.exe .\windows\app.py
 
 # 运行 102 项离线自检
-python tools/selftest.py
+.\.venv\Scripts\python.exe .\windows\tools\selftest.py
 
 # PyArmor 混淆 + PyInstaller 单文件打包（可选）
-pip install -r requirements-build.txt
-python build.py
+.\windows\build.bat
 ```
 
 ---

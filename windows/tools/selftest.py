@@ -2,7 +2,7 @@
 """无需模拟器的自检：导入、资源、坐标换算、控制指令编码、真实画面识别、控制器仿真、配置读写、GUI 冒烟。
 
 用法（在 Fishing 目录下）:
-    .venv\\Scripts\\python.exe tools\\selftest.py
+    ..\\.venv\\Scripts\\python.exe tools\\selftest.py
 
 tools/samples/ 里是 MuMu 实机录下来的画面（800x448），用来回归验证识别逻辑。
 """

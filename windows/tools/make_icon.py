@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """生成程序图标 assets/app.ico（圆角方块 + 渐变 + 鱼形），供 PyInstaller 和窗口使用。
 
-用法: .venv\\Scripts\\python.exe tools\\make_icon.py
+用法: ..\\.venv\\Scripts\\python.exe tools\\make_icon.py
 """
 import os
 

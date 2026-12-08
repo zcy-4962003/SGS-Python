@@ -3,8 +3,8 @@
 三国杀移动版「阿超钓鱼」的自动钓鱼脚本：adb + scrcpy 采集画面，OpenCV 识别状态，按预测张力点击收线。
 最初由旧版 4.6.1 可执行文件逆向还原，之后重写了张力测量与控制；当前 V1.2.0 把界面换成了 Web 技术的桌面窗口。
 
-- 运行环境：Windows 10/11 + Python 3.10；窗口依赖 WebView2 运行时（Win10/11 一般自带，没有时退回用浏览器打开）
-- 模拟器：分辨率 **800x450（16:9）**，推荐 MuMu 模拟器
+- 运行环境：Windows 10/11 + Python 3.12；窗口依赖 WebView2 运行时（Win10/11 一般自带，没有时退回用浏览器打开）
+- 模拟器：推荐 MuMu，使用 **16:9 横屏**。MuMu 原生直采支持 **1600×900**，部分识别算法会在内部将画面缩放到约 **800×450**。
 
 ## 界面
 
@@ -75,10 +75,10 @@ Fishing/
 ## 从源码运行
 
 ```bat
-cd Fishing
-py -3.10 -m venv .venv
-.venv\Scripts\python.exe -m pip install -i https://pypi.org/simple -r requirements-build.txt
-.venv\Scripts\python.exe app.py
+cd windows
+uv venv --python 3.12 ..\.venv
+uv pip install --python ..\.venv\Scripts\python.exe -r requirements.txt
+..\.venv\Scripts\python.exe app.py
 ```
 
 `app.py --browser` 用默认浏览器打开同一个界面；`app.py --serve` 只启动本地服务并打印地址（调试界面用）。
@@ -87,7 +87,7 @@ py -3.10 -m venv .venv
 ## 打包（pyarmor 混淆 + PyInstaller）
 
 ```bat
-cd Fishing
+cd windows
 build.bat                 :: 混淆 + 打包 → dist\SGSFishing.exe（无控制台窗口）
 build.bat --console       :: 带控制台窗口，调试用
 build.bat --no-obfuscate  :: 只打包不混淆
@@ -109,7 +109,7 @@ dist\SGSFishing.exe --uitest      :: 打开窗口，在页面里检查渲染和�
 
 ## 使用方法
 
-1. 模拟器分辨率设为 **800x450**，打开三国杀进入钓鱼界面，停在「阿超钓鱼」面板、「抛竿」场景或上一次的结算框都可以。
+1. 保持模拟器为 **16:9 横屏**，例如 **1600×900**。打开三国杀进入钓鱼界面，停在「阿超钓鱼」面板、「抛竿」场景或上一次的结算框都可以。
 2. 启动脚本，填写 adb 端口（默认 7555；MuMu 12 的默认是 16384，雷电 5555）。先点「测试连接」确认能看到画面。
 3. 点「开始钓鱼」。运行中按 **ESC** 或「停止」。
 4. 连续两竿没有鱼上钩，或弹出"鱼饵数量不足"时结束。鱼饵不足时游戏会停在鱼饵列表，
@@ -135,7 +135,7 @@ dist\SGSFishing.exe --uitest      :: 打开窗口，在页面里检查渲染和�
 | 鱼饵用完自动切换 | 关 | 自动改用鱼饵列表里的第一种 |
 | 调试窗口 | 关 | 弹出 OpenCV 实时画面并标出张力识别区域与竖针 |
 | 启动时自动加载配置 | 关 | 启动时自动读取保存的配置 |
-| 高级参数 | — | 清除缓存、各识别区域与点击位置（仅适配 16:9 的 800x450） |
+| 高级参数 | — | 清除缓存、识别区域和点击位置。默认坐标为 16:9 画面上的相对位置，会按实际画面尺寸换算。 |
 
 ## 工作流程
 
@@ -159,7 +159,7 @@ dist\SGSFishing.exe --uitest      :: 打开窗口，在页面里检查渲染和�
 ## 自检
 
 ```bat
-.venv\Scripts\python.exe tools\selftest.py
+..\.venv\Scripts\python.exe tools\selftest.py
 ```
 
 不需要模拟器：检查资源、坐标换算、控制指令字节、实机录制画面上的识别结果（张力、竖针、提竿量条、

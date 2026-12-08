@@ -232,7 +232,7 @@
       if (gid === 'advanced') {
         const det = document.createElement('details');
         det.className = 'adv';
-        det.innerHTML = `<summary><span>高级参数<span class="sub">清除缓存、鱼饵切换、识别区域与点击位置，仅适配 16:9 的 800x450</span></span><svg class="ic"><use href="#i-down"/></svg></summary>`;
+        det.innerHTML = `<summary><span>高级参数<span class="sub">清除缓存、鱼饵切换、识别区域与点击位置（默认坐标对应 16:9）</span></span><svg class="ic"><use href="#i-down"/></svg></summary>`;
         det.appendChild(card);
         root.appendChild(det);
       } else {
